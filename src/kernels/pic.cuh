@@ -154,11 +154,12 @@ __global__ void PICAlignedGhost(type* __restrict__ d_qtheta, type* __restrict__ 
 
 template <int ratioDt, picType particle, disType distribution, typename nonlinear, typename QNeutrality,
           typename mhdReal, typename picReal>
-__global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict__ pic2d, picReal* __restrict__ pic3d,
-                                int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in,
-                                mhdReal* __restrict__ dP_mid, mhdReal* __restrict__ dN_mid) {
+__global__ void __maxnreg__((std::is_same_v<picReal, double> ? 255 : 128))
+    DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict__ pic2d, picReal* __restrict__ pic3d,
+                    int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in, mhdReal* __restrict__ dP_mid,
+                    mhdReal* __restrict__ dN_mid) {
 
-    int illegal;
+    bool illegal;
     int i, j, k;
     int qId, tileId, cellId, picId;
 
@@ -240,7 +241,7 @@ __global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict
         qId = i * qStride;
         tileId = (j * cellNx + i) * tileStride2D;
         cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
-        illegal = 0;
+        illegal = false;
 
         auto dfdt_XVpara = [&]() {
             picReal& n = (particle == Ion ? ni : (particle == Alpha ? na : nb));
@@ -428,8 +429,8 @@ __global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict
                 vec2[index] += ddt[index] * picGridDt * ratioDt * bRK;
 
             flag = vec0[0] + ddt[0] * picGridDt * ratioDt * cRK;
-            if (flag < xbeg || flag >= xend)
-                illegal = 1;
+            if (!(flag >= xbeg && flag < xend))
+                illegal = true;
             if (!illegal)
                 for (int index = 0; index < 5; index++)
                     vec1[index] = vec0[index] + ddt[index] * picGridDt * ratioDt * cRK;
@@ -499,8 +500,8 @@ __global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict
         for (int index = 0; index < 5; index++)
             vec2[index] += ddt[index] * picGridDt * ratioDt / 6;
 
-        if (vec2[0] < xbeg || vec2[0] >= xend)
-            illegal = 1;
+        if (!(vec2[0] >= xbeg && vec2[0] < xend))
+            illegal = true;
         if (illegal) {
             for (int index = 0; index < 5; index++)
                 vec2[index] = vec0[index];
@@ -573,32 +574,86 @@ __global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict
 
         k = (k - gridGhost + gridNz) % gridNz;
         qId = j * gridNxz + i * gridNz + k;
-        qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
 
-        i = gridNz;
-        j = gridNxz;
-        k = (k + 1 + gridNz) % gridNz - k;
+        if constexpr (std::is_same_v<picReal, double>) {
 
-        atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
-        atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
-        atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
-        atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
-        atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
-        atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
-        atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
-        atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+            qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
 
-        if constexpr (std::is_same_v<QNeutrality, trueType>) {
-            picReal disN = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0;
+            i = gridNz;
+            j = gridNxz;
+            k = (k + 1 + gridNz) % gridNz - k;
 
-            atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disN));
-            atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disN));
-            atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disN));
-            atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disN));
-            atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disN));
-            atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disN));
-            atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disN));
-            atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disN));
+            atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
+            atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
+            atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
+            atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
+            atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
+            atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
+            atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
+            atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+
+            if constexpr (std::is_same_v<QNeutrality, trueType>) {
+                disP = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0;
+
+                atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disP));
+                atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
+                atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
+                atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
+                atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
+                atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
+                atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
+                atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+            }
+
+        } else {
+
+            qId += ((picId >> 5u) % depositBufferNums) * gridNyPlusGhost * gridNxz;
+
+            i = gridNz;
+            j = gridNxz;
+            k = (k + 1 + gridNz) % gridNz - k;
+
+            const int depositLane = threadIdx.x & 31u;
+            const unsigned int depositPeers = __match_any_sync(0xffffffffu, qId);
+            const int depositRank = __popc(depositPeers & ((1u << depositLane) - 1u));
+            const int depositCount = __popc(depositPeers);
+            picReal warpDeposit[8] = {};
+
+            auto deposit = [&](mhdReal* field) {
+                for (int index = 0; index < 8; index++)
+                    warpDeposit[index] = coes[index] * disP;
+
+                for (int delta = 1; delta < depositCount; delta <<= 1u) {
+                    const int sourceRank = depositRank + delta;
+                    const int sourceLane =
+                        sourceRank < depositCount ? __fns(depositPeers, 0u, sourceRank + 1) : depositLane;
+                    const bool addPeer = (depositRank & ((delta << 1u) - 1u)) == 0u && sourceRank < depositCount;
+
+                    for (int index = 0; index < 8; index++) {
+                        const picReal leaf = __shfl_sync(depositPeers, warpDeposit[index], sourceLane);
+                        if (addPeer)
+                            warpDeposit[index] += leaf;
+                    }
+                }
+
+                if (depositRank == 0) {
+                    atomicAdd(&field[qId], static_cast<mhdReal>(warpDeposit[0]));
+                    atomicAdd(&field[qId + i], static_cast<mhdReal>(warpDeposit[1]));
+                    atomicAdd(&field[qId + j], static_cast<mhdReal>(warpDeposit[2]));
+                    atomicAdd(&field[qId + i + j], static_cast<mhdReal>(warpDeposit[3]));
+                    atomicAdd(&field[qId + k], static_cast<mhdReal>(warpDeposit[4]));
+                    atomicAdd(&field[qId + i + k], static_cast<mhdReal>(warpDeposit[5]));
+                    atomicAdd(&field[qId + j + k], static_cast<mhdReal>(warpDeposit[6]));
+                    atomicAdd(&field[qId + i + j + k], static_cast<mhdReal>(warpDeposit[7]));
+                }
+            };
+
+            deposit(dP_mid);
+
+            if constexpr (std::is_same_v<QNeutrality, trueType>) {
+                disP = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0;
+                deposit(dN_mid);
+            }
         }
 
         pic_keys_in[picId] = cellId;
@@ -612,11 +667,12 @@ __global__ void DriftAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict
 
 template <int ratioDt, int gyroNums, picType particle, disType distribution, typename nonlinear, typename QNeutrality,
           typename mhdReal, typename picReal>
-__global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict__ pic2d, picReal* __restrict__ pic3d,
-                               int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in,
-                               mhdReal* __restrict__ dP_mid, mhdReal* __restrict__ dN_mid) {
+__global__ void __maxnreg__((std::is_same_v<picReal, double> ? 255 : 128))
+    GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict__ pic2d, picReal* __restrict__ pic3d,
+                   int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in, mhdReal* __restrict__ dP_mid,
+                   mhdReal* __restrict__ dN_mid) {
 
-    int illegal;
+    bool illegal;
     int i, j, k;
     int qId, tileId, cellId, picId;
 
@@ -701,7 +757,7 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
         qId = i * qStride;
         tileId = (j * cellNx + i) * tileStride2D;
         cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
-        illegal = 0;
+        illegal = false;
 
         auto dfdt_XVpara = [&]() {
             picReal& n = (particle == Ion ? ni : (particle == Alpha ? na : nb));
@@ -860,7 +916,7 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
                 gyroX = vec1[0] + gyroDx;
                 gyroY = vec1[1] - gyroAr * gyroDx - gyroAphi * gyroDz;
 
-                if (gyroX < 0 || gyroX >= 1)
+                if (!(gyroX >= xbeg && gyroX < xend))
                     continue;
 
                 li = (gyroX - xbeg) / picGridDx;
@@ -993,8 +1049,8 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
                 vec2[index] += ddt[index] * picGridDt * ratioDt * bRK;
 
             flag = vec0[0] + ddt[0] * picGridDt * ratioDt * cRK;
-            if (flag < xbeg || flag >= xend)
-                illegal = 1;
+            if (!(flag >= xbeg && flag < xend))
+                illegal = true;
             if (!illegal)
                 for (int index = 0; index < 5; index++)
                     vec1[index] = vec0[index] + ddt[index] * picGridDt * ratioDt * cRK;
@@ -1064,8 +1120,8 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
         for (int index = 0; index < 5; index++)
             vec2[index] += ddt[index] * picGridDt * ratioDt / 6;
 
-        if (vec2[0] < xbeg || vec2[0] >= xend)
-            illegal = 1;
+        if (!(vec2[0] >= xbeg && vec2[0] < xend))
+            illegal = true;
         if (illegal) {
             for (int index = 0; index < 5; index++)
                 vec2[index] = vec0[index];
@@ -1138,7 +1194,9 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
             gyroX = vec2[0] + gyroDx;
             gyroY = vec2[1] - gyroAr * gyroDx - gyroAphi * gyroDz;
 
-            if (gyroX < 0 || gyroX >= 1)
+            illegal = !(gyroX >= xbeg && gyroX < xend);
+            const unsigned int depositMask = __ballot_sync(0xffffffffu, !illegal);
+            if (illegal)
                 continue;
 
             li = (gyroX - xbeg) / picGridDx;
@@ -1206,33 +1264,88 @@ __global__ void GyroAlignedRK4(picReal* __restrict__ pic1d, picReal* __restrict_
 
             k = (k - gridGhost + gridNz) % gridNz;
             qId = j * gridNxz + i * gridNz + k;
-            qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
 
-            i = gridNz;
-            j = gridNxz;
-            k = (k + 1 + gridNz) % gridNz - k;
+            if constexpr (std::is_same_v<picReal, double>) {
 
-            atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
-            atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
-            atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
-            atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
-            atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
-            atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
-            atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
-            atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+                qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
 
-            if constexpr (std::is_same_v<QNeutrality, trueType>) {
-                picReal disN =
-                    vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0 / gyroNums;
+                i = gridNz;
+                j = gridNxz;
+                k = (k + 1 + gridNz) % gridNz - k;
 
-                atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disN));
-                atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disN));
-                atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disN));
-                atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disN));
-                atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disN));
-                atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disN));
-                atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disN));
-                atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disN));
+                atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
+                atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
+                atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
+                atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
+                atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
+                atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
+                atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
+                atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+
+                if constexpr (std::is_same_v<QNeutrality, trueType>) {
+                    disP = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0 /
+                           gyroNums;
+
+                    atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disP));
+                    atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
+                    atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
+                    atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
+                    atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
+                    atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
+                    atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
+                    atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
+                }
+
+            } else {
+
+                qId += ((picId >> 5u) % depositBufferNums) * gridNyPlusGhost * gridNxz;
+
+                i = gridNz;
+                j = gridNxz;
+                k = (k + 1 + gridNz) % gridNz - k;
+
+                const int depositLane = threadIdx.x & 31u;
+                const unsigned int depositPeers = __match_any_sync(depositMask, qId);
+                const int depositRank = __popc(depositPeers & ((1u << depositLane) - 1u));
+                const int depositCount = __popc(depositPeers);
+                picReal warpDeposit[8] = {};
+
+                auto deposit = [&](mhdReal* field) {
+                    for (int index = 0; index < 8; index++)
+                        warpDeposit[index] = coes[index] * disP;
+
+                    for (int delta = 1; delta < depositCount; delta <<= 1u) {
+                        const int sourceRank = depositRank + delta;
+                        const int sourceLane =
+                            sourceRank < depositCount ? __fns(depositPeers, 0u, sourceRank + 1) : depositLane;
+                        const bool addPeer = (depositRank & ((delta << 1u) - 1u)) == 0u && sourceRank < depositCount;
+
+                        for (int index = 0; index < 8; index++) {
+                            const picReal leaf = __shfl_sync(depositPeers, warpDeposit[index], sourceLane);
+                            if (addPeer)
+                                warpDeposit[index] += leaf;
+                        }
+                    }
+
+                    if (depositRank == 0) {
+                        atomicAdd(&field[qId], static_cast<mhdReal>(warpDeposit[0]));
+                        atomicAdd(&field[qId + i], static_cast<mhdReal>(warpDeposit[1]));
+                        atomicAdd(&field[qId + j], static_cast<mhdReal>(warpDeposit[2]));
+                        atomicAdd(&field[qId + i + j], static_cast<mhdReal>(warpDeposit[3]));
+                        atomicAdd(&field[qId + k], static_cast<mhdReal>(warpDeposit[4]));
+                        atomicAdd(&field[qId + i + k], static_cast<mhdReal>(warpDeposit[5]));
+                        atomicAdd(&field[qId + j + k], static_cast<mhdReal>(warpDeposit[6]));
+                        atomicAdd(&field[qId + i + j + k], static_cast<mhdReal>(warpDeposit[7]));
+                    }
+                };
+
+                deposit(dP_mid);
+
+                if constexpr (std::is_same_v<QNeutrality, trueType>) {
+                    disP = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0 /
+                           gyroNums;
+                    deposit(dN_mid);
+                }
             }
         }
 
@@ -1251,7 +1364,7 @@ __global__ void DriftStraightRK4(picReal* __restrict__ pic1d, picReal* __restric
                                  int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in,
                                  mhdReal* __restrict__ dP_mid, mhdReal* __restrict__ dN_mid) {
 
-    int illegal;
+    bool illegal;
     int i, j, k;
     int qId, tileId, cellId, picId;
 
@@ -1336,7 +1449,7 @@ __global__ void DriftStraightRK4(picReal* __restrict__ pic1d, picReal* __restric
         qId = i * qStride;
         tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
         cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
-        illegal = 0;
+        illegal = false;
 
         auto dfdt_XVpara = [&]() {
             picReal& n = (particle == Ion ? ni : (particle == Alpha ? na : nb));
@@ -1557,8 +1670,8 @@ __global__ void DriftStraightRK4(picReal* __restrict__ pic1d, picReal* __restric
                 vec2[index] += ddt[index] * picGridDt * ratioDt * bRK;
 
             flag = vec0[0] + ddt[0] * picGridDt * ratioDt * cRK;
-            if (flag < xbeg || flag >= xend)
-                illegal = 1;
+            if (!(flag >= xbeg && flag < xend))
+                illegal = true;
             if (!illegal)
                 for (int index = 0; index < 5; index++)
                     vec1[index] = vec0[index] + ddt[index] * picGridDt * ratioDt * cRK;
@@ -1618,8 +1731,8 @@ __global__ void DriftStraightRK4(picReal* __restrict__ pic1d, picReal* __restric
         for (int index = 0; index < 5; index++)
             vec2[index] += ddt[index] * picGridDt * ratioDt / 6;
 
-        if (vec2[0] < xbeg || vec2[0] >= xend)
-            illegal = 1;
+        if (!(vec2[0] >= xbeg && vec2[0] < xend))
+            illegal = true;
         if (illegal) {
             for (int index = 0; index < 5; index++)
                 vec2[index] = vec0[index];
@@ -1740,7 +1853,7 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
                                 int* __restrict__ pic_keys_in, picReal* __restrict__ pic_values_in,
                                 mhdReal* __restrict__ dP_mid, mhdReal* __restrict__ dN_mid) {
 
-    int illegal;
+    bool illegal;
     int i, j, k;
     int qId, tileId, cellId, picId;
 
@@ -1833,7 +1946,7 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
         qId = i * qStride;
         tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
         cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
-        illegal = 0;
+        illegal = false;
 
         auto gyroPoint = [&](picReal* vec, int gyroId, bool anchor) {
             picReal chordx, chordy, chordz, coef, scale, shift, sinA, cosA;
@@ -1848,7 +1961,7 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
             gyroDz = -gcovyz * gyroDx - gcovzz * gyroDy;
 
             gyroX = vec[0] + gyroDx;
-            if (gyroX < 0 || gyroX >= 1)
+            if (!(gyroX >= xbeg && gyroX < xend))
                 return false;
             gyroY = vec[1] + gyroDy;
             gyroZ = vec[2] + gyroDz;
@@ -1906,7 +2019,9 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
 
             if (gyroId != 0 && gyroId != gyroNums / 2) {
                 coef = (chordX * chordx + chordY * chordy + chordZ * chordz) / chord0;
-                scale = chordx * chordx + chordy * chordy + chordz * chordz - coef * coef * chord0;
+                scale = (chordx - coef * chordX) * (chordx - coef * chordX) +
+                        (chordy - coef * chordY) * (chordy - coef * chordY) +
+                        (chordz - coef * chordZ) * (chordz - coef * chordZ);
                 if constexpr (std::is_same_v<picReal, double>)
                     coef = coef - sqrt(scale / chord0) * cosA / fabs(sinA);
                 else
@@ -1917,7 +2032,7 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
                 gyroDz -= coef * gyroZ0;
 
                 gyroX = vec[0] + gyroDx;
-                if (gyroX < 0 || gyroX >= 1)
+                if (!(gyroX >= xbeg && gyroX < xend))
                     return false;
                 gyroY = vec[1] + gyroDy;
                 gyroZ = vec[2] + gyroDz;
@@ -1968,7 +2083,9 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
             Z1 = Z_py + q * Z_pz;
             coef = R1 * R1 + q * q * R0 * R0 + Z1 * Z1;
             shift = (chordx * R1 + chordy * q * R0 + chordz * Z1) / coef;
-            scale = chordx * chordx + chordy * chordy + chordz * chordz - shift * shift * coef;
+            scale = (chordx - shift * R1) * (chordx - shift * R1) +
+                    (chordy - shift * (q * R0)) * (chordy - shift * (q * R0)) +
+                    (chordz - shift * Z1) * (chordz - shift * Z1);
             if constexpr (std::is_same_v<picReal, double>)
                 scale = radius / sqrt(scale);
             else
@@ -1976,7 +2093,7 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
             shift = -scale * shift;
 
             gyroX = vec[0] + scale * gyroDx;
-            if (gyroX < 0 || gyroX >= 1) {
+            if (!(gyroX >= xbeg && gyroX < xend)) {
                 if (anchor) {
                     gyroX = -1;
                     return true;
@@ -2315,8 +2432,8 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
                 vec2[index] += ddt[index] * picGridDt * ratioDt * bRK;
 
             flag = vec0[0] + ddt[0] * picGridDt * ratioDt * cRK;
-            if (flag < xbeg || flag >= xend)
-                illegal = 1;
+            if (!(flag >= xbeg && flag < xend))
+                illegal = true;
             if (!illegal)
                 for (int index = 0; index < 5; index++)
                     vec1[index] = vec0[index] + ddt[index] * picGridDt * ratioDt * cRK;
@@ -2376,8 +2493,8 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
         for (int index = 0; index < 5; index++)
             vec2[index] += ddt[index] * picGridDt * ratioDt / 6;
 
-        if (vec2[0] < xbeg || vec2[0] >= xend)
-            illegal = 1;
+        if (!(vec2[0] >= xbeg && vec2[0] < xend))
+            illegal = true;
         if (illegal) {
             for (int index = 0; index < 5; index++)
                 vec2[index] = vec0[index];
@@ -3109,7 +3226,7 @@ __global__ void PICDiagPhasePower(picReal* __restrict__ pic1d, picReal* __restri
                 gyroX = x + gyroDx;
                 gyroY = y - gyroAr * gyroDx - gyroAphi * gyroDz;
 
-                if (gyroX < 0 || gyroX >= 1)
+                if (!(gyroX >= xbeg && gyroX < xend))
                     continue;
 
                 li = (gyroX - xbeg) / picGridDx;
@@ -3470,7 +3587,7 @@ __global__ void PICDiagPitchPower(picReal* __restrict__ pic1d, picReal* __restri
                 gyroX = x + gyroDx;
                 gyroY = y - gyroAr * gyroDx - gyroAphi * gyroDz;
 
-                if (gyroX < 0 || gyroX >= 1)
+                if (!(gyroX >= xbeg && gyroX < xend))
                     continue;
 
                 li = (gyroX - xbeg) / picGridDx;
@@ -3773,7 +3890,7 @@ __global__ void PICDiagDiffusivity(picReal* __restrict__ pic1d, picReal* __restr
                 gyroX = vec0[0] + gyroDx;
                 gyroY = vec0[1] - gyroAr * gyroDx - gyroAphi * gyroDz;
 
-                if (gyroX < 0 || gyroX >= 1)
+                if (!(gyroX >= xbeg && gyroX < xend))
                     continue;
 
                 li = (gyroX - xbeg) / picGridDx;
@@ -3943,7 +4060,7 @@ template <int ratioDt, picType particle, typename picReal>
 __global__ void PICDiagOrbit(picReal* __restrict__ pic1d, picReal* __restrict__ pic2d,
                              picReal* __restrict__ phaseSpaceMapping) {
 
-    int illegal;
+    bool illegal;
     int i, j;
     int qId, tileId, picId;
 
@@ -4023,7 +4140,7 @@ __global__ void PICDiagOrbit(picReal* __restrict__ pic1d, picReal* __restrict__ 
 
         qId = i * qStride;
         tileId = (j * cellNx + i) * tileStride2D;
-        illegal = 0;
+        illegal = false;
 
         coes[0] = hx[0] + sx[0] * dx;
         coes[1] = hx[1] + sx[1] * dx;
@@ -4091,8 +4208,8 @@ __global__ void PICDiagOrbit(picReal* __restrict__ pic1d, picReal* __restrict__ 
                 vec2[index] += ddt[index] * picGridDt * ratioDt * bRK;
 
             flag = vec0[0] + ddt[0] * picGridDt * ratioDt * cRK;
-            if (flag < xbeg || flag >= xend)
-                illegal = 1;
+            if (!(flag >= xbeg && flag < xend))
+                illegal = true;
             if (!illegal)
                 for (int index = 0; index < 4; index++)
                     vec1[index] = vec0[index] + ddt[index] * picGridDt * ratioDt * cRK;
@@ -4142,7 +4259,7 @@ __global__ void PICDiagOrbit(picReal* __restrict__ pic1d, picReal* __restrict__ 
         for (int index = 0; index < 4; index++)
             vec2[index] += ddt[index] * picGridDt * ratioDt / 6;
 
-        if (illegal || vec2[0] < xbeg || vec2[0] >= xend) {
+        if (!(vec2[0] >= xbeg && vec2[0] < xend && !illegal)) {
             orbit = 1.5;
             for (int index = 0; index < 4; index++)
                 vec2[index] = vec0[index];

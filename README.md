@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/CUDA-76B900?style=flat&logo=nvidia&logoColor=white" alt="CUDA">
   <img src="https://img.shields.io/badge/C++-00599C?style=flat&logo=cplusplus&logoColor=white" alt="C++">
   <img src="https://img.shields.io/badge/License-GPLv3-blue" alt="GPLv3">
-  <img src="https://img.shields.io/badge/Version-1.27.2609-76B900" alt="Version 1.27.2609">
+  <img src="https://img.shields.io/badge/Version-1.28.2611-76B900" alt="Version 1.28.2611">
 </p>
 
 <p align="center">
@@ -36,6 +36,8 @@
   *cuGMEC: A High-Performance Code for Gyrokinetic-MHD Hybrid Simulation on GPUs with CUDA C++*<br>
   Computer Physics Communications 327, 110249 (2026)<br>
   DOI: [10.1016/j.cpc.2026.110249](https://doi.org/10.1016/j.cpc.2026.110249)
+
+A [NVIDIA Technical Blog post](https://developer.nvidia.cn/blog/accelerating-fusion-plasma-gyrokinetic-simulations/) uses Nsight Systems and Nsight Compute to provide an in-depth analysis of the performance improvements from cuGMEC's GPU optimizations.
 
 ---
 
@@ -79,21 +81,21 @@ For details, please refer to our CPC paper.
 
 ## ⚡ Performance
 
-The performance reported in our CPC paper no longer represents cuGMEC's best performance, as both the MHD and PIC components have since been optimized. The updated single-GPU speed tests below are based on the ITPA TAE benchmark case, using a 256x64x16 grid and dt = 0.025 Alfvén time (major radius divided by Alfvén velocity), and we believe the results are quite fast among codes of the same type. The MHD component uses double precision; the PIC component uses 400 keV fast ions with a maximum velocity of about 1.2 times the Alfvén velocity and is tested in both double and float precision. Note that particle deposition is performed in double precision in both double- and float-precision PIC runs. GYRO denotes the number of gyro-average points, and P/G denotes the average number of particles per grid. For convenience, all GPUs are tested using the same gridDim and blockDim, so the timings may differ from the absolute optimum.
+The performance reported in our CPC paper no longer represents cuGMEC's best performance, as both the MHD and PIC components have since been optimized. The updated single-GPU speed tests below are based on the ITPA TAE benchmark case, using a 256x64x16 grid and dt = 0.025 Alfvén time (major radius divided by Alfvén velocity). The MHD component uses double precision; the PIC component uses 400 keV fast ions with a maximum velocity of about 1.2 times the Alfvén velocity and is tested in both double and float precision (particle deposition is performed in double precision in both cases). GYRO denotes the number of gyro-average points, and P/G denotes the average number of particles per grid.
 
 Click the triangle below for results.
 
 <details>
-  <summary>NVIDIA GeForce RTX 4090 D</summary>
+  <summary>NVIDIA GeForce RTX 5090</summary>
 
-<p style="margin-top: 16px; margin-bottom: 2px;">The MHD per-step time is 14.6ms. The PIC per-step times are shown in the table.</p>
+<p style="margin-top: 16px; margin-bottom: 2px;">The MHD per-step time is 9.93 ms. The PIC per-step times are shown in the table.</p>
 
 <table border="0" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="background-color: #ffffff; border: none; border-collapse: collapse;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff; border: none;">
     <td valign="top" bgcolor="#ffffff" style="background-color: #ffffff; border: none; padding-right: 36px;">
 <table bgcolor="#ffffff" style="background-color: #ffffff;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td colspan="5" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">double</td>
+    <td colspan="4" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">double</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" width="82" height="42" bgcolor="#ffffff" style="background-color: #ffffff; width: 82px; min-width: 82px; max-width: 82px; height: 42px; padding: 0; line-height: 0;">
@@ -106,42 +108,31 @@ Click the triangle below for results.
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">0</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">4</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">8</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">16</td>
-  </tr>
-  <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">32</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">30.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">102ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">165ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">296ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">64</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">60.1ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">203ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">329ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">584ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">37.4 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">121 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">208 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">128</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">119ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">403ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">656ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">1.16s</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">72.8 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">234 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">402 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">256</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">237ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">806ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">1.33s</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">2.31s</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">144 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">460 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">792 ms</td>
   </tr>
 </table>
     </td>
     <td valign="top" bgcolor="#ffffff" style="background-color: #ffffff; border: none; padding-left: 0px;">
 <table bgcolor="#ffffff" style="background-color: #ffffff;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td colspan="5" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">float</td>
+    <td colspan="4" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">float</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" width="82" height="42" bgcolor="#ffffff" style="background-color: #ffffff; width: 82px; min-width: 82px; max-width: 82px; height: 42px; padding: 0; line-height: 0;">
@@ -154,35 +145,24 @@ Click the triangle below for results.
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">0</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">4</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">8</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">16</td>
-  </tr>
-  <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">32</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">2.82ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">8.96ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">15.0ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">28.5ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">64</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">4.27ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">15.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">26.1ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">49.7ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">1.14 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">6.32 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">12.3 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">128</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">7.50ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">28.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">48.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">93.1ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">3.07 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">12.9 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">24.3 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">256</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">14.0ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">54.9ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">94.0ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">178ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">6.83 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">26.6 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">50.4 ms</td>
   </tr>
 </table>
     </td>
@@ -194,14 +174,14 @@ Click the triangle below for results.
 <details>
   <summary>NVIDIA A800-SXM4-80GB</summary>
 
-<p style="margin-top: 16px; margin-bottom: 2px;">The MHD per-step time is 13.8ms. The PIC per-step times are shown in the table.</p>
+<p style="margin-top: 16px; margin-bottom: 2px;">The MHD per-step time is 14.1 ms. The PIC per-step times are shown in the table.</p>
 
 <table border="0" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="background-color: #ffffff; border: none; border-collapse: collapse;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff; border: none;">
     <td valign="top" bgcolor="#ffffff" style="background-color: #ffffff; border: none; padding-right: 36px;">
 <table bgcolor="#ffffff" style="background-color: #ffffff;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td colspan="5" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">double</td>
+    <td colspan="4" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">double</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" width="82" height="42" bgcolor="#ffffff" style="background-color: #ffffff; width: 82px; min-width: 82px; max-width: 82px; height: 42px; padding: 0; line-height: 0;">
@@ -214,42 +194,31 @@ Click the triangle below for results.
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">0</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">4</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">8</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">16</td>
-  </tr>
-  <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">32</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">7.26ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">26.3ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">44.4ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">78.4ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">64</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">13.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">48.9ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">83.8ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">148ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">12.5 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">42.9 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">75.3 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">128</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">26.2ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">94.2ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">162ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">288ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">24.3 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">84.5 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">148 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">256</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">51.2ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">184ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">319ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">566ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">48.1 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">166 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">291 ms</td>
   </tr>
 </table>
     </td>
     <td valign="top" bgcolor="#ffffff" style="background-color: #ffffff; border: none; padding-left: 0px;">
 <table bgcolor="#ffffff" style="background-color: #ffffff;">
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td colspan="5" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">float</td>
+    <td colspan="4" align="center" bgcolor="#ffffff" style="background-color: #ffffff;">float</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" width="82" height="42" bgcolor="#ffffff" style="background-color: #ffffff; width: 82px; min-width: 82px; max-width: 82px; height: 42px; padding: 0; line-height: 0;">
@@ -262,35 +231,24 @@ Click the triangle below for results.
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">0</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">4</td>
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">8</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">16</td>
-  </tr>
-  <tr bgcolor="#ffffff" style="background-color: #ffffff;">
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">32</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">3.72ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">13.9ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">23.1ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">42.0ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">64</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">6.65ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">25.4ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">41.7ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">75.8ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">6.43 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">22.2 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">37.5 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">128</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">12.5ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">48.6ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">79.8ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">143ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">12.5 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">43.5 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">75.7 ms</td>
   </tr>
   <tr bgcolor="#ffffff" style="background-color: #ffffff;">
     <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">256</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">24.4ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">95.7ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">161ms</td>
-    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">281ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">24.1 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">84.9 ms</td>
+    <td align="center" bgcolor="#ffffff" style="background-color: #ffffff;">153 ms</td>
   </tr>
 </table>
     </td>
@@ -301,7 +259,7 @@ Click the triangle below for results.
 
 The total runtime of a simulation can be estimated as (MHD per-step time + PIC per-step time) × the total number of time steps. For other numerical parameters or multi-GPU runs, the runtime can be estimated by simple scaling.
 
-For example, an ITER steady-state full-torus case up to toroidal mode number 36 uses a 384x32x576 grid (about 7.1 million points), P/G = 240 (about 5.1 billion particles across three ion species), GYRO = 4, dt = 0.025 Alfvén time, 20,000 steps, double-precision MHD, and float-precision PIC. Using only linear scaling from the tables above gives 5.31 hours on 8 NVIDIA A800-SXM4-80GB GPUs, compared with a measured 4.97 hours, a 6% difference. This agreement indicates that the tables above capture performance from the simplest benchmarks to more demanding cases.
+For example, an ITER steady-state full-torus case up to toroidal mode number 36 uses a 384x32x576 grid (about 7.1 million points), P/G = 240 (about 5.1 billion particles across three ion species), GYRO = 4, dt = 0.025 Alfvén time, 20,000 steps, double-precision MHD, and float-precision PIC. Using only linear scaling from the tables above gives 4.7 hours on 8 NVIDIA A800-SXM4-80GB GPUs.
 
 ---
 
