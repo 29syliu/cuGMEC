@@ -2811,6 +2811,8 @@ class HybridModel {
                 loadPICStraight(index, 224, i, j, k, Z_pz);
                 loadPICStraight(index, 232, i, j, k, R);
                 loadPICStraight(index, 240, i, j, k, Z);
+                loadPICStraight(index, 248, i, j, k, R_px);
+                loadPICStraight(index, 256, i, j, k, Z_px);
             }
 
             B2HAllocator.releaseHostArrays(J_py_straight, B_py_straight);

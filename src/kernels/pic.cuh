@@ -1887,18 +1887,17 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
     picReal ta, ta_px, tb, tb_px, ti, ti_px;
     picReal V, E, cdwdt;
 
-    picReal gyroDx, gyroDy, gyroDz;
-    picReal gyroX, gyroY, gyroZ;
-    picReal gyroX0, gyroY0, gyroZ0;
-    picReal chordX, chordY, chordZ, chord0;
-    picReal R0, Z0, R1, Z1, R_py, Z_py, R_pz, Z_pz;
-    picReal radius, gyroTheta;
+    picReal gyroX, gyroY, gyroZ, radius;
+    picReal gyroN1R, gyroN1Phi, gyroN1Z;
+    picReal gyroN2R, gyroN2Phi, gyroN2Z;
+    picReal R0, Z0, R1, Z1;
     picReal avecxdxA, avecydyA, aveczdzA;
     picReal avedxPhi, avedyPhi, avedzPhi;
     picReal avePhipx, avePhipy, avePhipz;
     picReal aveAptbx, aveAptby, aveAptbz;
     picReal dvdt1, dxdt1, dydt1, dzdt1;
 
+    const picReal gyroTheta = 2 * pi / gyroNums;
     const picReal partMass = (particle == Ion) ? IonMass : (particle == Alpha) ? AlphaMass : BeamMass;
     const picReal partChar = (particle == Ion) ? IonChar : (particle == Alpha) ? AlphaChar : BeamChar;
     const picReal partVb = (particle == Ion) ? IonVb : (particle == Alpha) ? AlphaVb : BeamVb;
@@ -1945,190 +1944,149 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
 
         qId = i * qStride;
         tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
-        cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
         illegal = false;
 
-        auto gyroPoint = [&](picReal* vec, int gyroId, bool anchor) {
-            picReal chordx, chordy, chordz, coef, scale, shift, sinA, cosA;
+        auto gyroBasis = [&]() {
+            picReal R_pz, Z_pz;
+            tileId = (j * cellNxz + i * cellNz + k) * tileStride3D + 192;
+            FieldGather1d2d<8>(tileId, coes, pic2d, gcovxx, gyroN2R, gyroN2Z, R_pz, Z_pz, R0, Z0, gyroN1R, gyroN1Z);
 
+            gyroN1Phi = bxr / bzr;
+            gyroN2Phi = byr / bzr;
+            R1 = gcovxx - 2 * gyroN1Phi * gcovxz + gyroN1Phi * gyroN1Phi * gcovzz;
+            Z1 = gcovyy - 2 * gyroN2Phi * gcovyz + gyroN2Phi * gyroN2Phi * gcovzz;
+            gcovxy = gcovxy - gyroN2Phi * gcovxz - gyroN1Phi * gcovyz + gyroN1Phi * gyroN2Phi * gcovzz;
+            if constexpr (std::is_same_v<picReal, double>) {
+                radius = cm / partChar * sqrt(2.0 * mu * partMass / B);
+                gcovxx = sqrt(R1);
+                gcovyy = sqrt(Z1);
+            } else {
+                radius = cm / partChar * sqrtf(2.0f * mu * partMass / B);
+                gcovxx = sqrtf(R1);
+                gcovyy = sqrtf(Z1);
+            }
+            gcovxy = gcovxy / (gcovxx * gcovyy);
+            if constexpr (std::is_same_v<picReal, double>)
+                gcovxz = sqrt(1.0 - gcovxy * gcovxy);
+            else
+                gcovxz = sqrtf(1.0f - gcovxy * gcovxy);
+
+            auto normalize = [](picReal& x, picReal& y, picReal& z) {
+                picReal scale = x * x + y * y + z * z;
+                if constexpr (std::is_same_v<picReal, double>)
+                    scale = rsqrt(scale);
+                else
+                    scale = rsqrtf(scale);
+                x *= scale;
+                y *= scale;
+                z *= scale;
+            };
+
+            bxr = gyroN2R + q * R_pz;
+            byr = q * R0;
+            bzr = gyroN2Z + q * Z_pz;
+            normalize(bxr, byr, bzr);
+
+            gyroN1R -= gyroN1Phi * R_pz;
+            gyroN1Z -= gyroN1Phi * Z_pz;
+            gyroN1Phi = -gyroN1Phi * R0;
+            R1 = gyroN1R * bxr + gyroN1Phi * byr + gyroN1Z * bzr;
+            gyroN1R -= R1 * bxr;
+            gyroN1Phi -= R1 * byr;
+            gyroN1Z -= R1 * bzr;
+            normalize(gyroN1R, gyroN1Phi, gyroN1Z);
+
+            gyroN2R -= gyroN2Phi * R_pz;
+            gyroN2Z -= gyroN2Phi * Z_pz;
+            gyroN2Phi = -gyroN2Phi * R0;
+            R1 = gyroN2R * bxr + gyroN2Phi * byr + gyroN2Z * bzr;
+            Z1 = gyroN2R * gyroN1R + gyroN2Phi * gyroN1Phi + gyroN2Z * gyroN1Z;
+            gyroN2R -= R1 * bxr + Z1 * gyroN1R;
+            gyroN2Phi -= R1 * byr + Z1 * gyroN1Phi;
+            gyroN2Z -= R1 * bzr + Z1 * gyroN1Z;
+            normalize(gyroN2R, gyroN2Phi, gyroN2Z);
+        };
+
+        auto gyroIndex = [&]<int dir>() {
+            if constexpr (dir == 0) {
+                if (!(gyroX >= xbeg && gyroX < xend))
+                    return false;
+
+                if constexpr (std::is_same_v<picReal, double>)
+                    gyroY = gyroY - floor((gyroY - yori) / yrange) * yrange;
+                else
+                    gyroY = gyroY - floorf((gyroY - yori) / yrange) * yrange;
+
+                li = (gyroX - xbeg) / picGridDx;
+                lj = (gyroY - ybeg) / picGridDy;
+                if constexpr (std::is_same_v<picReal, double>) {
+                    i = __double2int_rd(li);
+                    j = __double2int_rd(lj);
+                } else {
+                    i = __float2int_rd(li);
+                    j = __float2int_rd(lj);
+                }
+                dx = li - i;
+                dy = lj - j;
+                return true;
+            } else {
+                if constexpr (std::is_same_v<picReal, double>)
+                    gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
+                else
+                    gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
+
+                lk = (gyroZ - zbeg) / picGridDz;
+                if constexpr (std::is_same_v<picReal, double>)
+                    k = __double2int_rd(lk);
+                else
+                    k = __float2int_rd(lk);
+                dz = lk - k;
+            }
+        };
+
+        auto gyroPoint = [&](picReal* vec, int gyroId) {
+            picReal sinA, cosA;
             if constexpr (std::is_same_v<picReal, double>)
                 sincos(gyroId * gyroTheta, &sinA, &cosA);
             else
                 sincosf(gyroId * gyroTheta, &sinA, &cosA);
 
-            gyroDx = radius * (gcovxz * cosA - gcovxy * sinA) / (gcovxx * gcovxz);
-            gyroDy = radius * sinA / (gcovyy * gcovxz);
-            gyroDz = -gcovyz * gyroDx - gcovzz * gyroDy;
-
-            gyroX = vec[0] + gyroDx;
-            if (!(gyroX >= xbeg && gyroX < xend))
+            gyroX = vec[0] + radius * (gcovxz * cosA - gcovxy * sinA) / (gcovxx * gcovxz);
+            gyroY = vec[1] + radius * sinA / (gcovyy * gcovxz);
+            if (!gyroIndex.template operator()<0>())
                 return false;
-            gyroY = vec[1] + gyroDy;
-            gyroZ = vec[2] + gyroDz;
 
+            R1 = R0 + radius * (gyroN1R * cosA + gyroN2R * sinA);
+            Z1 = radius * (gyroN1Phi * cosA + gyroN2Phi * sinA);
             if constexpr (std::is_same_v<picReal, double>) {
-                gyroY = gyroY - floor((gyroY - yori) / yrange) * yrange;
-                gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
+                gyroZ = vec[2] + atan2(Z1, R1);
+                R1 = sqrt(R1 * R1 + Z1 * Z1);
             } else {
-                gyroY = gyroY - floorf((gyroY - yori) / yrange) * yrange;
-                gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
+                gyroZ = vec[2] + atan2f(Z1, R1);
+                R1 = sqrtf(R1 * R1 + Z1 * Z1);
             }
+            Z1 = Z0 + radius * (gyroN1Z * cosA + gyroN2Z * sinA);
 
-            li = (gyroX - xbeg) / picGridDx;
-            lj = (gyroY - ybeg) / picGridDy;
-            lk = (gyroZ - zbeg) / picGridDz;
-
-            if constexpr (std::is_same_v<picReal, double>) {
-                i = __double2int_rd(li);
-                j = __double2int_rd(lj);
-                k = __double2int_rd(lk);
-            } else {
-                i = __float2int_rd(li);
-                j = __float2int_rd(lj);
-                k = __float2int_rd(lk);
-            }
-
-            dx = li - i;
-            dy = lj - j;
-            dz = lk - k;
+            gyroIndex.template operator()<1>();
             tileId = (j * cellNxz + i * cellNz + k) * tileStride3D + 232;
 
-            for (int index = 0; index < 8; index++)
-                coes[index] =
-                    (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
+            auto interp = [&](int offset, picReal& f, picReal& fx, picReal& fy) {
+                const picReal* p = pic2d + tileId + offset;
+                picReal a = (1 - dz) * (p[1] - p[0]) + dz * (p[5] - p[4]);
+                picReal b = (1 - dz) * (p[2] - p[0]) + dz * (p[6] - p[4]);
+                picReal c = (1 - dz) * (p[3] - p[2]) + dz * (p[7] - p[6]) - a;
+                fx = a + dy * c;
+                fy = b + dx * c;
+                f = f - p[0] - dz * (p[4] - p[0]) - dy * b - dx * fx;
+            };
 
-            FieldGather1d2d<8>(tileId, coes, pic2d, R1, Z1);
-
-            if constexpr (std::is_same_v<picReal, double>)
-                sincos(gyroDz, &shift, &scale);
-            else
-                sincosf(gyroDz, &shift, &scale);
-            chordx = R1 * scale - R0;
-            chordy = R1 * shift;
-            chordz = Z1 - Z0;
-
-            if (anchor) {
-                gyroX0 = gyroDx;
-                gyroY0 = gyroDy;
-                gyroZ0 = gyroDz;
-                chordX = chordx;
-                chordY = chordy;
-                chordZ = chordz;
-                chord0 = chordX * chordX + chordY * chordY + chordZ * chordZ;
-            }
-
-            if (gyroId != 0 && gyroId != gyroNums / 2) {
-                coef = (chordX * chordx + chordY * chordy + chordZ * chordz) / chord0;
-                scale = (chordx - coef * chordX) * (chordx - coef * chordX) +
-                        (chordy - coef * chordY) * (chordy - coef * chordY) +
-                        (chordz - coef * chordZ) * (chordz - coef * chordZ);
-                if constexpr (std::is_same_v<picReal, double>)
-                    coef = coef - sqrt(scale / chord0) * cosA / fabs(sinA);
-                else
-                    coef = coef - sqrtf(scale / chord0) * cosA / fabsf(sinA);
-
-                gyroDx -= coef * gyroX0;
-                gyroDy -= coef * gyroY0;
-                gyroDz -= coef * gyroZ0;
-
-                gyroX = vec[0] + gyroDx;
-                if (!(gyroX >= xbeg && gyroX < xend))
-                    return false;
-                gyroY = vec[1] + gyroDy;
-                gyroZ = vec[2] + gyroDz;
-
-                if constexpr (std::is_same_v<picReal, double>) {
-                    gyroY = gyroY - floor((gyroY - yori) / yrange) * yrange;
-                    gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
-                } else {
-                    gyroY = gyroY - floorf((gyroY - yori) / yrange) * yrange;
-                    gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
-                }
-
-                li = (gyroX - xbeg) / picGridDx;
-                lj = (gyroY - ybeg) / picGridDy;
-                lk = (gyroZ - zbeg) / picGridDz;
-
-                if constexpr (std::is_same_v<picReal, double>) {
-                    i = __double2int_rd(li);
-                    j = __double2int_rd(lj);
-                    k = __double2int_rd(lk);
-                } else {
-                    i = __float2int_rd(li);
-                    j = __float2int_rd(lj);
-                    k = __float2int_rd(lk);
-                }
-
-                dx = li - i;
-                dy = lj - j;
-                dz = lk - k;
-                tileId = (j * cellNxz + i * cellNz + k) * tileStride3D + 232;
-
-                for (int index = 0; index < 8; index++)
-                    coes[index] =
-                        (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
-
-                FieldGather1d2d<8>(tileId, coes, pic2d, R1, Z1);
-
-                if constexpr (std::is_same_v<picReal, double>)
-                    sincos(gyroDz, &shift, &scale);
-                else
-                    sincosf(gyroDz, &shift, &scale);
-                chordx = R1 * scale - R0;
-                chordy = R1 * shift;
-                chordz = Z1 - Z0;
-            }
-
-            R1 = R_py + q * R_pz;
-            Z1 = Z_py + q * Z_pz;
-            coef = R1 * R1 + q * q * R0 * R0 + Z1 * Z1;
-            shift = (chordx * R1 + chordy * q * R0 + chordz * Z1) / coef;
-            scale = (chordx - shift * R1) * (chordx - shift * R1) +
-                    (chordy - shift * (q * R0)) * (chordy - shift * (q * R0)) +
-                    (chordz - shift * Z1) * (chordz - shift * Z1);
-            if constexpr (std::is_same_v<picReal, double>)
-                scale = radius / sqrt(scale);
-            else
-                scale = radius / sqrtf(scale);
-            shift = -scale * shift;
-
-            gyroX = vec[0] + scale * gyroDx;
-            if (!(gyroX >= xbeg && gyroX < xend)) {
-                if (anchor) {
-                    gyroX = -1;
-                    return true;
-                }
-                return false;
-            }
-            gyroY = vec[1] + scale * gyroDy + shift;
-            gyroZ = vec[2] + scale * gyroDz + q * shift;
-
-            if constexpr (std::is_same_v<picReal, double>) {
-                gyroY = gyroY - floor((gyroY - yori) / yrange) * yrange;
-                gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
-            } else {
-                gyroY = gyroY - floorf((gyroY - yori) / yrange) * yrange;
-                gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
-            }
-
-            li = (gyroX - xbeg) / picGridDx;
-            lj = (gyroY - ybeg) / picGridDy;
-            lk = (gyroZ - zbeg) / picGridDz;
-
-            if constexpr (std::is_same_v<picReal, double>) {
-                i = __double2int_rd(li);
-                j = __double2int_rd(lj);
-                k = __double2int_rd(lk);
-            } else {
-                i = __float2int_rd(li);
-                j = __float2int_rd(lj);
-                k = __float2int_rd(lk);
-            }
-
-            dx = li - i;
-            dy = lj - j;
-            dz = lk - k;
-            return true;
+            picReal Rx, Ry, Zx, Zy;
+            interp(0, R1, Rx, Ry);
+            interp(8, Z1, Zx, Zy);
+            picReal invDet = 1 / (Rx * Zy - Zx * Ry);
+            gyroX += picGridDx * ((R1 * Zy - Z1 * Ry) * invDet);
+            gyroY += picGridDy * ((Z1 * Rx - R1 * Zx) * invDet);
+            return gyroIndex.template operator()<0>();
         };
 
         auto dfdt_XVpara = [&]() {
@@ -2210,19 +2168,15 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
 
             FieldGather1d2d<8>(tileId, coes, pic2d, J, B, J_px, J_py, J_pz, B_px, B_py, B_pz, gcovxy, gcovxz, gcovyy,
                                gcovyz, gcovzz, gcovxy_py, gcovxy_pz, gcovxz_py, gcovxz_pz, gcovyy_px, gcovyy_pz,
-                               gcovyz_px, gcovyz_py, gcovyz_pz, gcovzz_px, gcovzz_py, gcovxx, R_py, Z_py, R_pz, Z_pz,
-                               R0, Z0);
+                               gcovyz_px, gcovyz_py, gcovyz_pz, gcovzz_px, gcovzz_py);
 
             m2e = cm * partMass / partChar;
             mu2e = cm * mu / partChar;
             E = partMass * vec1[3] * vec1[3] / 2 + mu * B;
-            if constexpr (std::is_same_v<picReal, double>) {
-                radius = cm / partChar * sqrt(2.0 * mu * partMass / B);
+            if constexpr (std::is_same_v<picReal, double>)
                 V = sqrt(2.0 * E / partMass);
-            } else {
-                radius = cm / partChar * sqrtf(2.0f * mu * partMass / B);
+            else
                 V = sqrtf(2.0f * E / partMass);
-            }
 
             rho = rho0 + vec1[0] * drho;
             bcony = 2 * psitmax * drho * rho / (q * J * B);
@@ -2288,88 +2242,50 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
             aveAptby = 0;
             aveAptbz = 0;
 
-            gyroDx = bxr / bzr;
-            gyroDy = byr / bzr;
-            R1 = gcovxx - 2 * gyroDx * gcovxz + gyroDx * gyroDx * gcovzz;
-            Z1 = gcovyy - 2 * gyroDy * gcovyz + gyroDy * gyroDy * gcovzz;
-            gcovxy = gcovxy - gyroDy * gcovxz - gyroDx * gcovyz + gyroDx * gyroDy * gcovzz;
-            if constexpr (std::is_same_v<picReal, double>) {
-                gcovxx = sqrt(R1);
-                gcovyy = sqrt(Z1);
-            } else {
-                gcovxx = sqrtf(R1);
-                gcovyy = sqrtf(Z1);
-            }
-            gcovxy = gcovxy / (gcovxx * gcovyy);
-            if constexpr (std::is_same_v<picReal, double>)
-                gcovxz = sqrt(1.0 - gcovxy * gcovxy);
-            else
-                gcovxz = sqrtf(1.0f - gcovxy * gcovxy);
-            gcovyz = gyroDx;
-            gcovzz = gyroDy;
-            gyroTheta = 2 * pi / gyroNums;
+            gyroBasis();
 
-            if (gyroPoint(vec1, 0, true)) {
+            for (int gyroId = 0; gyroId < gyroNums; gyroId++) {
+                if (!gyroPoint(vec1, gyroId))
+                    continue;
 
-                for (int gyroId = 0; gyroId < gyroNums; gyroId++) {
-                    if (gyroId == 0 ? gyroX < 0 : !gyroPoint(vec1, gyroId, false))
-                        continue;
+                qId = i * qStride;
+                coes[0] = hx[0] + sx[0] * dx;
+                coes[1] = hx[1] + sx[1] * dx;
+                FieldGather1d2d<2>(qId, coes, pic1d, R1, Z1);
 
-                    li = (gyroX - xbeg) / picGridDx;
-                    if constexpr (std::is_same_v<picReal, double>)
-                        i = __double2int_rd(li);
-                    else
-                        i = __float2int_rd(li);
-                    dx = li - i;
-                    qId = i * qStride;
-                    coes[0] = hx[0] + sx[0] * dx;
-                    coes[1] = hx[1] + sx[1] * dx;
-                    FieldGather1d2d<2>(qId, coes, pic1d, R1, Z1);
+                gyroZ = gyroZ - R1 * gyroY;
+                gyroIndex.template operator()<1>();
+                cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
 
-                    gyroZ = gyroZ - R1 * gyroY;
-                    if constexpr (std::is_same_v<picReal, double>)
-                        gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
-                    else
-                        gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
+                for (int index = 0; index < 8; index++)
+                    coes[index] =
+                        (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
 
-                    lk = (gyroZ - zbeg) / picGridDz;
-                    if constexpr (std::is_same_v<picReal, double>)
-                        k = __double2int_rd(lk);
-                    else
-                        k = __float2int_rd(lk);
-                    dz = lk - k;
-                    cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
+                for (int index = 0; index < 8; index++)
+                    APhiApt[index] = 0;
 
-                    for (int index = 0; index < 8; index++)
-                        coes[index] =
-                            (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
+                FieldGather3d(cellId, coes, pic3d, APhiApt);
 
-                    for (int index = 0; index < 8; index++)
-                        APhiApt[index] = 0;
+                APhiApt[1] -= Z1 * gyroY * APhiApt[3];
+                APhiApt[2] -= R1 * APhiApt[3];
+                APhiApt[4] -= Z1 * gyroY * APhiApt[6];
+                APhiApt[5] -= R1 * APhiApt[6];
 
-                    FieldGather3d(cellId, coes, pic3d, APhiApt);
+                avecxdxA += cx * APhiApt[0] + dxy * APhiApt[2] - dxz * APhiApt[3];
+                avecydyA += cy * APhiApt[0] + dyz * APhiApt[3] - dxy * APhiApt[1];
+                aveczdzA += cz * APhiApt[0] + dxz * APhiApt[1] - dyz * APhiApt[2];
 
-                    APhiApt[1] -= Z1 * gyroY * APhiApt[3];
-                    APhiApt[2] -= R1 * APhiApt[3];
-                    APhiApt[4] -= Z1 * gyroY * APhiApt[6];
-                    APhiApt[5] -= R1 * APhiApt[6];
+                avedxPhi += dxy * APhiApt[5] - dxz * APhiApt[6];
+                avedyPhi += dyz * APhiApt[6] - dxy * APhiApt[4];
+                avedzPhi += dxz * APhiApt[4] - dyz * APhiApt[5];
 
-                    avecxdxA += cx * APhiApt[0] + dxy * APhiApt[2] - dxz * APhiApt[3];
-                    avecydyA += cy * APhiApt[0] + dyz * APhiApt[3] - dxy * APhiApt[1];
-                    aveczdzA += cz * APhiApt[0] + dxz * APhiApt[1] - dyz * APhiApt[2];
+                avePhipx += APhiApt[4];
+                avePhipy += APhiApt[5];
+                avePhipz += APhiApt[6];
 
-                    avedxPhi += dxy * APhiApt[5] - dxz * APhiApt[6];
-                    avedyPhi += dyz * APhiApt[6] - dxy * APhiApt[4];
-                    avedzPhi += dxz * APhiApt[4] - dyz * APhiApt[5];
-
-                    avePhipx += APhiApt[4];
-                    avePhipy += APhiApt[5];
-                    avePhipz += APhiApt[6];
-
-                    aveAptbx += APhiApt[7] * bx;
-                    aveAptby += APhiApt[7] * by;
-                    aveAptbz += APhiApt[7] * bz;
-                }
+                aveAptbx += APhiApt[7] * bx;
+                aveAptby += APhiApt[7] * by;
+                aveAptbz += APhiApt[7] * bz;
             }
 
             avecxdxA /= gyroNums;
@@ -2468,7 +2384,6 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
             dz = lk - k;
             qId = i * qStride;
             tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
-            cellId = j * gridNx * gridNzPlusGhost + i * gridNzPlusGhost + k;
         };
 
         /*--------------------------------------1st RK4---------------------------------------*/
@@ -2538,124 +2453,82 @@ __global__ void GyroStraightRK4(picReal* __restrict__ pic1d, picReal* __restrict
         for (int index = 0; index < 8; index++)
             coes[index] = (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
 
-        FieldGather1d2d<8>(tileId, coes, pic2d, J, B, J_px, J_py, J_pz, B_px, B_py, B_pz, gcovxy, gcovxz, gcovyy,
-                           gcovyz, gcovzz, gcovxy_py, gcovxy_pz, gcovxz_py, gcovxz_pz, gcovyy_px, gcovyy_pz, gcovyz_px,
-                           gcovyz_py, gcovyz_pz, gcovzz_px, gcovzz_py, gcovxx, R_py, Z_py, R_pz, Z_pz, R0, Z0);
-
-        if constexpr (std::is_same_v<picReal, double>)
-            radius = cm / partChar * sqrt(2.0 * mu * partMass / B);
-        else
-            radius = cm / partChar * sqrtf(2.0f * mu * partMass / B);
+        tileId += 8;
+        FieldGather1d2d<8>(tileId, coes, pic2d, B);
+        tileId += 56;
+        FieldGather1d2d<8>(tileId, coes, pic2d, gcovxy, gcovxz, gcovyy, gcovyz, gcovzz);
 
         bxr = gcovxy + q * gcovxz;
         byr = gcovyy + q * gcovyz;
         bzr = gcovyz + q * gcovzz;
 
-        gyroDx = bxr / bzr;
-        gyroDy = byr / bzr;
-        R1 = gcovxx - 2 * gyroDx * gcovxz + gyroDx * gyroDx * gcovzz;
-        Z1 = gcovyy - 2 * gyroDy * gcovyz + gyroDy * gyroDy * gcovzz;
-        gcovxy = gcovxy - gyroDy * gcovxz - gyroDx * gcovyz + gyroDx * gyroDy * gcovzz;
-        if constexpr (std::is_same_v<picReal, double>) {
-            gcovxx = sqrt(R1);
-            gcovyy = sqrt(Z1);
-        } else {
-            gcovxx = sqrtf(R1);
-            gcovyy = sqrtf(Z1);
-        }
-        gcovxy = gcovxy / (gcovxx * gcovyy);
-        if constexpr (std::is_same_v<picReal, double>)
-            gcovxz = sqrt(1.0 - gcovxy * gcovxy);
-        else
-            gcovxz = sqrtf(1.0f - gcovxy * gcovxy);
-        gcovyz = gyroDx;
-        gcovzz = gyroDy;
-        gyroTheta = 2 * pi / gyroNums;
+        gyroBasis();
 
-        if (gyroPoint(vec2, 0, true)) {
+        for (int gyroId = 0; gyroId < gyroNums; gyroId++) {
+            if (!gyroPoint(vec2, gyroId))
+                continue;
 
-            for (int gyroId = 0; gyroId < gyroNums; gyroId++) {
-                if (gyroId == 0 ? gyroX < 0 : !gyroPoint(vec2, gyroId, false))
-                    continue;
+            tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
 
-                tileId = (j * cellNxz + i * cellNz + k) * tileStride3D;
+            for (int index = 0; index < 8; index++)
+                coes[index] =
+                    (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
 
-                for (int index = 0; index < 8; index++)
-                    coes[index] =
-                        (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
+            FieldGather1d2d<8>(tileId, coes, pic2d, J, B);
 
-                FieldGather1d2d<8>(tileId, coes, pic2d, J, B);
+            disP = (partMass * vec2[3] * vec2[3] + mu * B) * vec2[4] / J * partConst / 2 / gyroNums;
 
-                disP = (partMass * vec2[3] * vec2[3] + mu * B) * vec2[4] / J * partConst / 2 / gyroNums;
+            qId = i * qStride;
+            coes[0] = hx[0] + sx[0] * dx;
+            coes[1] = hx[1] + sx[1] * dx;
+            FieldGather1d2d<2>(qId, coes, pic1d, R1);
 
-                li = (gyroX - xbeg) / picGridDx;
-                if constexpr (std::is_same_v<picReal, double>)
-                    i = __double2int_rd(li);
-                else
-                    i = __float2int_rd(li);
-                dx = li - i;
-                qId = i * qStride;
-                coes[0] = hx[0] + sx[0] * dx;
-                coes[1] = hx[1] + sx[1] * dx;
-                FieldGather1d2d<2>(qId, coes, pic1d, R1);
+            gyroZ = gyroZ - R1 * gyroY;
+            gyroIndex.template operator()<1>();
 
-                gyroZ = gyroZ - R1 * gyroY;
-                if constexpr (std::is_same_v<picReal, double>)
-                    gyroZ = gyroZ - floor((gyroZ - zori) / zrange) * zrange;
-                else
-                    gyroZ = gyroZ - floorf((gyroZ - zori) / zrange) * zrange;
+            for (int index = 0; index < 8; index++)
+                coes[index] =
+                    (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
 
-                lk = (gyroZ - zbeg) / picGridDz;
-                if constexpr (std::is_same_v<picReal, double>)
-                    k = __double2int_rd(lk);
-                else
-                    k = __float2int_rd(lk);
-                dz = lk - k;
+            if (i == 0) {
 
-                for (int index = 0; index < 8; index++)
-                    coes[index] =
-                        (hx[index] + sx[index] * dx) * (hy[index] + sy[index] * dy) * (hz[index] + sz[index] * dz);
+                for (int index = 0; index < 4; index++)
+                    coes[2 * index] = 0;
+            } else if (i == gridNx - 2) {
 
-                if (i == 0) {
+                for (int index = 0; index < 4; index++)
+                    coes[2 * index + 1] = 0;
+            }
 
-                    for (int index = 0; index < 4; index++)
-                        coes[2 * index] = 0;
-                } else if (i == gridNx - 2) {
+            k = (k - gridGhost + gridNz) % gridNz;
+            qId = j * gridNxz + i * gridNz + k;
+            qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
 
-                    for (int index = 0; index < 4; index++)
-                        coes[2 * index + 1] = 0;
-                }
+            i = gridNz;
+            j = gridNxz;
+            k = (k + 1 + gridNz) % gridNz - k;
 
-                k = (k - gridGhost + gridNz) % gridNz;
-                qId = j * gridNxz + i * gridNz + k;
-                qId += (picId % depositBufferNums) * gridNyPlusGhost * gridNxz;
+            atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
+            atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
+            atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
+            atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
+            atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
+            atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
+            atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
+            atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
 
-                i = gridNz;
-                j = gridNxz;
-                k = (k + 1 + gridNz) % gridNz - k;
+            if constexpr (std::is_same_v<QNeutrality, trueType>) {
+                picReal disN =
+                    vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 * l0 / gyroNums;
 
-                atomicAdd(&dP_mid[qId], static_cast<mhdReal>(coes[0] * disP));
-                atomicAdd(&dP_mid[qId + i], static_cast<mhdReal>(coes[1] * disP));
-                atomicAdd(&dP_mid[qId + j], static_cast<mhdReal>(coes[2] * disP));
-                atomicAdd(&dP_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disP));
-                atomicAdd(&dP_mid[qId + k], static_cast<mhdReal>(coes[4] * disP));
-                atomicAdd(&dP_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disP));
-                atomicAdd(&dP_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disP));
-                atomicAdd(&dP_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disP));
-
-                if constexpr (std::is_same_v<QNeutrality, trueType>) {
-                    picReal disN = vec2[4] / J * partConst * pitchB0 * pitchB0 / 2 / mu0 / (mp * va * va) * l0 * l0 *
-                                   l0 / gyroNums;
-
-                    atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disN));
-                    atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disN));
-                    atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disN));
-                    atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disN));
-                    atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disN));
-                    atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disN));
-                    atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disN));
-                    atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disN));
-                }
+                atomicAdd(&dN_mid[qId], static_cast<mhdReal>(coes[0] * disN));
+                atomicAdd(&dN_mid[qId + i], static_cast<mhdReal>(coes[1] * disN));
+                atomicAdd(&dN_mid[qId + j], static_cast<mhdReal>(coes[2] * disN));
+                atomicAdd(&dN_mid[qId + i + j], static_cast<mhdReal>(coes[3] * disN));
+                atomicAdd(&dN_mid[qId + k], static_cast<mhdReal>(coes[4] * disN));
+                atomicAdd(&dN_mid[qId + i + k], static_cast<mhdReal>(coes[5] * disN));
+                atomicAdd(&dN_mid[qId + j + k], static_cast<mhdReal>(coes[6] * disN));
+                atomicAdd(&dN_mid[qId + i + j + k], static_cast<mhdReal>(coes[7] * disN));
             }
         }
 
